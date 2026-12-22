@@ -7,3 +7,7 @@ pyttsx3
 pyautogui
 Pillow
 keyboard
+diffusers
+transformers
+torch
+accelerate
