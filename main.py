@@ -768,7 +768,8 @@ class AIWorker(QThread):
                 f"If the answer needs code, provide full working code in ```python...``` blocks. "
                 f"You are deeply caring and supportive. "
                 f"{emotion_guidance} "
-                f"To open apps or websites use these tags: [CMD:web:url] [CMD:open:app] [CMD:folder:name]"
+                f"To open apps or websites use these tags: [CMD:web:url] [CMD:open:app] [CMD:folder:name] "
+                f"When the user asks you to draw, paint, sketch, or generate an image, say one short friendly line and add the tag [CMD:image:<rich visual description>]. Make the description vivid: subject, style, mood, colors, setting."
             )
             try:
                 client=get_gemini_client()
@@ -826,6 +827,20 @@ class AIWorker(QThread):
             self.error_occurred.emit("All Models Failed",f"Tried all available models.\n\nLast error: {last_error[:150]}\n\nType /reset or check your internet connection.")
         except Exception as e:
             self.error_occurred.emit("Critical Error",f"Worker crashed: {str(e)[:150]}")
+class ImageDrawWorker(QThread):
+    """Generates an image from a prompt in the background (keeps the UI responsive)."""
+    image_ready=pyqtSignal(str,str)
+    image_error=pyqtSignal(str)
+    def __init__(self,prompt):
+        super().__init__()
+        self.prompt=prompt
+    def run(self):
+        try:
+            from nova_image_gen import draw_to_file
+            path=draw_to_file(self.prompt)
+            self.image_ready.emit(path,self.prompt)
+        except Exception as e:
+            self.image_error.emit(str(e)[:200])
 class VoiceWorker(QThread):
     voice_result=pyqtSignal(str)
     voice_error=pyqtSignal(str)
@@ -2635,6 +2650,8 @@ class ChatBubble(QWidget):
             elif action["type"]=="type":
                 if HAS_SCREENSHOT:
                     pyautogui.typewrite(action["target"],interval=0.03)
+            elif action["type"]=="image":
+                self._start_image_generation(action["target"])
         except Exception:
             pass
     def _extract_and_execute_commands(self,response):
@@ -2665,7 +2682,77 @@ class ChatBubble(QWidget):
                         pyautogui.typewrite(params,interval=0.03)
                     except Exception:
                         pass
+            elif action=="image":
+                self._start_image_generation(params)
         return clean or response
+    def _start_image_generation(self,prompt):
+        """Kicks off background image generation for a [CMD:image:...] tag."""
+        prompt=(prompt or "").strip()
+        if not prompt:
+            return
+        self._show_typing()
+        self.typing_label.setText("  Nova is drawing...")
+        worker=ImageDrawWorker(prompt)
+        worker.image_ready.connect(self._on_image_ready)
+        worker.image_error.connect(self._on_image_error)
+        self._active_workers.append(worker)
+        worker.finished.connect(lambda w=worker:self._cleanup_worker(w))
+        worker.start()
+    def _on_image_ready(self,path,prompt):
+        self._remove_typing()
+        player_name=get_player_name()
+        self._add_image_bubble(path,f'"{prompt}"')
+        self._speak_now(f"Here is your drawing, {player_name}!","happy")
+        if self.companion_ref:
+            self.companion_ref.set_emotion_with_status("happy","Drew something for you!",duration=6000)
+    def _on_image_error(self,error):
+        self._remove_typing()
+        player_name=get_player_name()
+        self.show_message(f"I tried to draw for you but hit a snag: {error}","worried")
+        self._speak_now(f"Sorry {player_name}, I couldn't finish that drawing.","worried")
+    def _add_image_bubble(self,image_path,caption=""):
+        """Adds a chat bubble containing a generated image."""
+        bubble_frame=QFrame()
+        bubble_frame.setStyleSheet("background: transparent; border: none;")
+        bubble_layout=QHBoxLayout(bubble_frame)
+        bubble_layout.setContentsMargins(0,5,0,5)
+        msg_widget=QFrame()
+        msg_layout=QVBoxLayout(msg_widget)
+        msg_layout.setContentsMargins(24,18,24,18)
+        msg_layout.setSpacing(10)
+        msg_widget.setMaximumWidth(int(self.width()*0.88))
+        msg_widget.setStyleSheet(f"""
+            QFrame {{
+                background: {PALETTE['bg_card']};
+                border: 1px solid {PALETTE['border_subtle']};
+                border-radius: 20px;
+                border-bottom-left-radius: 6px;
+            }}
+        """)
+        sender=QLabel("Nova  ·  Drew this")
+        sender.setStyleSheet(f"color: {PALETTE['accent_soft']}; font-family: 'Segoe UI'; font-weight: 600; font-size: 16px; background: transparent; border: none; padding: 0;")
+        msg_layout.addWidget(sender)
+        try:
+            pix=QPixmap(image_path)
+            pix=pix.scaledToWidth(int(self.width()*0.72),Qt.SmoothTransformation)
+            img_label=QLabel()
+            img_label.setPixmap(pix)
+            img_label.setAlignment(Qt.AlignCenter)
+            img_label.setStyleSheet("background: transparent; border: none;")
+            msg_layout.addWidget(img_label)
+        except Exception:
+            msg_layout.addWidget(QLabel(f"(image saved to {image_path})"))
+        if caption:
+            cap=QLabel(caption)
+            cap.setWordWrap(True)
+            cap.setStyleSheet(f"color: {PALETTE['text_secondary']}; font-family: 'Segoe UI'; font-size: 16px; background: transparent; border: none; padding: 2px 0;")
+            msg_layout.addWidget(cap)
+        bubble_layout.addWidget(msg_widget)
+        bubble_layout.addStretch()
+        count=self.chat_layout.count()
+        self.chat_layout.insertWidget(count-1,bubble_frame)
+        self._chat_messages.append({"text":f"[image] {image_path}","is_user":False,"emotion":"happy","time":datetime.now().strftime("%H:%M")})
+        QTimer.singleShot(50,self._scroll_to_bottom)
     def _get_resize_edge(self,pos):
         rect=self.rect()
         m=self._resize_margin

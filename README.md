@@ -7,12 +7,21 @@ Nova is an elite-level, humanoid desktop companion designed as your **Cognitive 
 ## ✨ New in This Update
 
 ### 🎨 Generative AI — Image Generation
-Nova can now **generate images from text prompts** via `nova_image_gen.py` (built on Hugging Face Diffusers / Stable Diffusion). Ask her to "draw" something and she creates it.
+Nova can now **generate images from text prompts** via `nova_image_gen.py` (built on Hugging Face Diffusers / Stable Diffusion). Ask her to "draw" something and she creates it — the image appears right in her chat bubble, and a copy is saved to `nova_drawings/`.
+
+**In chat:** just say *"draw a cozy mountain cabin at sunset"* — Nova's Gemini brain emits a `[CMD:image:...]` tag, a background worker renders the picture (UI stays responsive), and the result shows up as an image bubble with a spoken confirmation.
 
 ```python
 from nova_image_gen import draw
 img = draw("a cozy mountain cabin at sunset")
 img.save("nova_drawing.png")
+```
+
+Or let Nova save it for you:
+
+```python
+from nova_image_gen import draw_to_file
+path = draw_to_file("a cozy mountain cabin at sunset")  # -> nova_drawings/draw_<timestamp>.png
 ```
 
 ### ⚙️ MLOps Polish

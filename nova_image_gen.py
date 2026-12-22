@@ -10,6 +10,9 @@ This is the Generative AI capability layer for Nova.
 
 from __future__ import annotations
 
+import os
+from datetime import datetime
+
 import torch
 from diffusers import StableDiffusionPipeline
 from PIL import Image
@@ -67,6 +70,20 @@ def draw(prompt: str, **kwargs) -> Image.Image:
         >>> img.save("nova_drawing.png")
     """
     return get_generator().generate(prompt, **kwargs)
+
+
+def draw_to_file(prompt: str, out_dir: str = "nova_drawings") -> str:
+    """Generate an image from a prompt and save it as a PNG file.
+
+    Returns the path to the saved file. Used by Nova's [CMD:image:...]
+    command so generated drawings appear in the chat and stay on disk.
+    """
+    image = draw(prompt)
+    os.makedirs(out_dir, exist_ok=True)
+    filename = f"draw_{datetime.now().strftime('%Y%m%d_%H%M%S')}.png"
+    path = os.path.join(out_dir, filename)
+    image.save(path)
+    return path
 
 
 if __name__ == "__main__":
